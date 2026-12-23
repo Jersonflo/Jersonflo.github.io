@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { music, sfx } from './audio.js?v=5';
+import { music, sfx } from './audio.js?v=6';
 
 const gsap = window.gsap;
 const $ = (s) => document.querySelector(s);
@@ -34,6 +34,16 @@ const PROJECTS = [
     stat: ['19,6 %', 'menos error en el pronóstico de temperatura'],
     chips: ['Python', 'scikit-learn', 'Godot 4', 'OpenStreetMap'],
     links: [['Abrir demo ↗', 'https://jersonflo.github.io/Manizales-Digital-Twin-Prototype-/'], ['Código ↗', 'https://github.com/Jersonflo/Manizales-Digital-Twin-Prototype-']],
+  },
+  {
+    id: 'redsteam', title: 'Red STEAM Caldas', kicker: 'Plataforma de las aulas STEAM del departamento',
+    color: '#22a6c9', strip: 'EN LÍNEA', stamps: [['En línea', 'live']],
+    media: { type: 'video', src: 'assets/video/redsteam.mp4', poster: 'assets/video/redsteam-poster.jpg' },
+    desc: 'Sitio que reúne las aulas STEAM de Caldas alrededor del Centro de Prototipado de la Universidad Nacional. En el mapa se ve qué hay en cada municipio; cada aula tiene su página con servicios y contacto, y desde ahí se puede pedir una cotización de impresión 3D, corte láser, CNC o electrónica. También trae un banco de convocatorias.',
+    stat: ['24 aulas', '11 municipales y 13 de colegios de Manizales'],
+    chips: ['Next.js', 'TypeScript', 'Supabase', 'Tailwind', 'Cloudflare Pages'],
+    links: [['Abrir el sitio ↗', 'https://red-steam-caldas.pages.dev']],
+    note: 'Proyecto del Centro de Prototipado, UNAL Manizales. Programé la primera versión: el mapa, las páginas de cada aula y la cuenta compartida con el sitio del Centro.',
   },
   {
     id: 'safecheck', title: 'SafeCHECK', kicker: 'Detección de casco de seguridad en tiempo real',
@@ -87,7 +97,8 @@ const PROJECTS = [
     links: [['Abrir demo ↗', 'https://jersonflo.github.io/catedral-manizales-3d/'], ['Código ↗', 'https://github.com/Jersonflo/catedral-manizales-3d']],
   },
 ];
-const REEL = [0, 1, 2]; // projects with video that loop on the tablet
+const projIndex = (id) => PROJECTS.findIndex((p) => p.id === id);
+const REEL = PROJECTS.map((p, i) => (p.media.type === 'video' ? i : -1)).filter((i) => i >= 0); // projects with video that loop on the tablet
 
 /* =========================================================
    Renderer, scene, camera
@@ -217,6 +228,11 @@ const MAT = {
 function paperMat(map, rough = 0.85) {
   return new THREE.MeshStandardMaterial({ map, roughness: rough, envMapIntensity: 0.4 });
 }
+// the lamp never reaches what hangs inside the lid: a little self-light keeps it readable
+function selfLit(m, k) {
+  Object.assign(m.material, { emissive: new THREE.Color('#fff3df'), emissiveMap: m.material.map, emissiveIntensity: k });
+  return m;
+}
 
 /* =========================================================
    Geometry helpers
@@ -253,7 +269,9 @@ function mesh(geo, mat, { cast = true, receive = true } = {}) {
 function face(w, d, map, dir = 1, rough = 0.85) {
   const g = new THREE.PlaneGeometry(w, d);
   g.rotateX(dir > 0 ? -Math.PI / 2 : Math.PI / 2);
-  return mesh(g, paperMat(map, rough), { cast: false });
+  const m = mesh(g, paperMat(map, rough), { cast: false });
+  if (dir > 0) m.material.color.set('#d3ccbf');   // right under the lamp: toned down so the ink stays dark
+  return m;
 }
 
 /* =========================================================
@@ -463,62 +481,100 @@ caseG.traverse((o) => { if (o.isMesh) o.userData.hit = 'case'; });
 hitList.push(caseG);
 
 // --- project folders, stacked like stairs so each label strip shows
-const FW = 2.05, FD = 1.4, STEP = 0.19, FTH = 0.03;
+const FW = 2.05, FD = 1.4, FTH = 0.03;
+const STEP = Math.min(0.19, 1.155 / (PROJECTS.length - 1));   // the last folder always clears the front wall
 const folders = [];
+// breaks a text into lines that fit a width
+function wrapText(g, text, max) {
+  const lines = [''];
+  for (const w of text.split(' ')) {
+    const tryLine = lines[lines.length - 1] ? `${lines[lines.length - 1]} ${w}` : w;
+    if (g.measureText(tryLine).width > max && lines[lines.length - 1]) lines.push(w);
+    else lines[lines.length - 1] = tryLine;
+  }
+  return lines;
+}
+// ink stamp: the frame is measured from the text, so it always fits
+function inkStamp(g, text, x, y, rot, font, color, padX, h, lw) {
+  g.save();
+  g.translate(x, y); g.rotate(rot);
+  g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.strokeStyle = g.fillStyle = color; g.lineWidth = lw;
+  const w = g.measureText(text).width + padX * 2;
+  g.strokeRect(-w / 2, -h / 2, w, h);
+  g.fillText(text, 0, h * 0.04);
+  g.restore();
+  return w;
+}
+function drawFolder(g, w, h, p, i, n, photo) {
+  const grd = g.createLinearGradient(0, 0, w, h);
+  grd.addColorStop(0, '#d2ad6c'); grd.addColorStop(1, '#c09752');
+  g.fillStyle = grd; g.fillRect(0, 0, w, h);
+  speckle(g, w, h, 2600, ['rgba(120,80,30,.18)', 'rgba(255,240,200,.2)'], 1.3);
+  g.strokeStyle = 'rgba(90,60,20,.25)'; g.lineWidth = 3; g.strokeRect(6, 6, w - 12, h - 12);
+  // label strip at the front edge, with the shadow of the folder above it
+  const sh = Math.round((STEP / FD) * h);
+  g.fillStyle = '#ecdcb8'; g.fillRect(0, h - sh, w, sh);
+  const shade = g.createLinearGradient(0, h - sh, 0, h - sh + 22);
+  shade.addColorStop(0, 'rgba(70,42,10,.4)'); shade.addColorStop(1, 'rgba(70,42,10,0)');
+  g.fillStyle = shade; g.fillRect(0, h - sh, w, 22);
+  g.fillStyle = p.color;
+  g.beginPath(); g.roundRect(26, h - sh + 18, 78, sh - 36, 8); g.fill();
+  g.fillStyle = '#10161d'; g.font = '700 34px "JetBrains Mono"'; g.textBaseline = 'middle';
+  g.textAlign = 'center'; g.fillText(String(i + 1).padStart(2, '0'), 65, h - sh / 2 + 1);
+  g.textAlign = 'left'; g.fillStyle = '#1d150b'; g.font = '700 48px "Inter Tight"';
+  g.fillText(p.title, 128, h - sh / 2 + 1);
+  g.fillStyle = '#4a3416'; g.font = '700 25px "JetBrains Mono"';
+  letterSpaced(g, p.strip, w - 30, h - sh / 2 + 1, 2, 'right');
+  g.textBaseline = 'alphabetic';
+  if (i === 0) {
+    // cover of the top folder
+    inkStamp(g, 'PROYECTOS', w / 2, (h - sh) / 2 + 10, -0.06, '800 104px "Fraunces"', 'rgba(140,34,24,.86)', 44, 172, 7);
+    g.fillStyle = '#4a3416'; g.font = '700 26px "JetBrains Mono"'; g.textAlign = 'left';
+    letterSpaced(g, 'EXPEDIENTES', 40, 70, 5);
+    letterSpaced(g, `${n} CARPETAS · 2024–2026`, w - 40, 70, 4, 'right');
+    g.font = '600 52px "Caveat"'; g.fillStyle = '#33240f';
+    g.fillText('— J. Giraldo', 60, h - sh - 40);
+    return;
+  }
+  // each other folder carries its own cover: what's inside, a photo of it and its status
+  const col = photo ? 500 : w - 120;
+  g.fillStyle = '#4a3416'; g.font = '700 24px "JetBrains Mono"'; g.textAlign = 'left';
+  letterSpaced(g, `EXPEDIENTE ${String(i + 1).padStart(2, '0')}`, 56, 84, 5);
+  g.fillStyle = '#1d150b'; g.font = '800 76px "Fraunces"';
+  let y = 172;
+  for (const line of wrapText(g, p.title.replace(' de Manizales', ''), col)) { g.fillText(line, 52, y); y += 76; }
+  g.fillStyle = '#4a3a22'; g.font = '500 34px "Inter Tight"';
+  y -= 14;
+  for (const line of wrapText(g, p.kicker, col - 20)) { g.fillText(line, 56, y); y += 44; }
+  const color = /VIVO|PRODUCCI|LÍNEA/.test(p.strip) ? 'rgba(10,92,84,.9)' : 'rgba(140,34,24,.82)';
+  const font = '700 30px "JetBrains Mono"';
+  g.font = font;
+  inkStamp(g, p.strip, 56 + (g.measureText(p.strip).width + 60) / 2, h - sh - 74, -0.04, font, color, 30, 66, 5);
+  if (!photo) return;
+  // print held by a paper clip
+  const pw = 400, ph = 262, m = 14;
+  g.save();
+  g.translate(w - 252, 232); g.rotate(0.045);
+  g.shadowColor = 'rgba(50,30,5,.5)'; g.shadowBlur = 22; g.shadowOffsetY = 10;
+  g.fillStyle = '#fbf8f1'; g.fillRect(-pw / 2, -ph / 2, pw, ph);
+  g.shadowColor = 'transparent';
+  const iw = pw - m * 2, ih = ph - m * 2, k = Math.max(iw / photo.width, ih / photo.height);
+  g.drawImage(photo, (photo.width - iw / k) / 2, (photo.height - ih / k) / 2, iw / k, ih / k, -iw / 2, -ih / 2, iw, ih);
+  g.strokeStyle = '#6d7278'; g.lineWidth = 6; g.lineCap = 'round';
+  g.beginPath(); g.roundRect(-128, -ph / 2 - 34, 34, 96, 17); g.stroke();
+  g.beginPath(); g.roundRect(-121, -ph / 2 - 18, 20, 66, 10); g.stroke();
+  g.restore();
+}
 PROJECTS.forEach((p, i) => {
   const n = PROJECTS.length;
-  const tex = canvasTex(1024, Math.round((1024 * FD) / FW), (g, w, h) => {
-    const grd = g.createLinearGradient(0, 0, w, h);
-    grd.addColorStop(0, '#d2b073'); grd.addColorStop(1, '#c39d5a');
-    g.fillStyle = grd; g.fillRect(0, 0, w, h);
-    speckle(g, w, h, 2600, ['rgba(120,80,30,.18)', 'rgba(255,240,200,.2)'], 1.3);
-    g.strokeStyle = 'rgba(90,60,20,.25)'; g.lineWidth = 3; g.strokeRect(6, 6, w - 12, h - 12);
-    // label strip at the front edge
-    const sh = Math.round((STEP / FD) * h);
-    g.fillStyle = 'rgba(255,248,230,.35)'; g.fillRect(0, h - sh, w, sh);
-    g.fillStyle = 'rgba(90,60,20,.35)'; g.fillRect(0, h - sh, w, 2);
-    g.fillStyle = p.color;
-    g.beginPath(); g.roundRect(26, h - sh + 18, 78, sh - 36, 8); g.fill();
-    g.fillStyle = '#10161d'; g.font = '700 32px "JetBrains Mono"'; g.textBaseline = 'middle';
-    g.textAlign = 'center'; g.fillText(String(i + 1).padStart(2, '0'), 65, h - sh / 2 + 1);
-    g.textAlign = 'left'; g.fillStyle = '#2a2016'; g.font = '700 46px "Inter Tight"';
-    g.fillText(p.title, 128, h - sh / 2 + 1);
-    g.textAlign = 'right'; g.fillStyle = '#6b5434'; g.font = '500 22px "JetBrains Mono"';
-    letterSpaced(g, p.strip, w - 30, h - sh / 2 + 1, 3, 'right');
-    if (i === 0) {
-      // cover of the top folder
-      g.save();
-      g.translate(w / 2, (h - sh) / 2 + 10); g.rotate(-0.06);
-      g.strokeStyle = 'rgba(150,40,30,.75)'; g.lineWidth = 7;
-      g.strokeRect(-300, -86, 600, 172);
-      g.fillStyle = 'rgba(150,40,30,.78)'; g.font = '800 104px "Fraunces"'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText('PROYECTOS', 0, 4);
-      g.restore();
-      g.fillStyle = '#4a3a24'; g.font = '500 26px "JetBrains Mono"'; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
-      letterSpaced(g, 'EXPEDIENTES', 40, 70, 5);
-      g.textAlign = 'right'; letterSpaced(g, `${n} CARPETAS · 2024–2026`, w - 40, 70, 4, 'right');
-      g.font = '600 52px "Caveat"'; g.textAlign = 'left'; g.fillStyle = '#3d2f1d';
-      g.fillText('— J. Giraldo', 60, h - sh - 40);
-    } else {
-      // each other folder carries its own cover: what's inside and its status
-      g.fillStyle = '#4a3a24'; g.font = '500 24px "JetBrains Mono"'; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
-      letterSpaced(g, `EXPEDIENTE ${String(i + 1).padStart(2, '0')}`, 56, 92, 5);
-      g.fillStyle = '#2a2016'; g.font = '800 88px "Fraunces"';
-      g.fillText(p.title.length > 16 ? p.title.replace(' de Manizales', '') : p.title, 52, 220);
-      g.fillStyle = '#5b4a33'; g.font = '500 34px "Inter Tight"';
-      g.fillText(p.kicker.length > 52 ? p.kicker.slice(0, 50) + '…' : p.kicker, 56, 280);
-      g.save();
-      g.translate(w - 250, h - sh - 120); g.rotate(-0.08);
-      const live = /VIVO|PRODUCCI/.test(p.strip);
-      g.strokeStyle = live ? 'rgba(15,118,110,.8)' : 'rgba(150,40,30,.75)'; g.lineWidth = 5;
-      g.font = '700 30px "JetBrains Mono"';
-      const sw = g.measureText(p.strip).width + 60;
-      g.strokeRect(-sw / 2, -34, sw, 68);
-      g.fillStyle = g.strokeStyle; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText(p.strip, 0, 2);
-      g.restore();
-    }
-  });
+  const tex = canvasTex(1024, Math.round((1024 * FD) / FW), (g, w, h) => drawFolder(g, w, h, p, i, n));
+  const src = i > 0 && (p.media.poster || p.media.src);
+  if (src) {
+    const im = new Image();
+    im.onload = () => { const c = tex.image; drawFolder(c.getContext('2d'), c.width, c.height, p, i, n, im); tex.needsUpdate = true; };
+    im.src = src;
+  }
   const folder = new THREE.Group();
   folder.add(mesh(new THREE.BoxGeometry(FW, FTH, FD), MAT.manila));
   const top = face(FW, FD, tex, 1, 0.9);
@@ -687,7 +743,7 @@ const cvTex = canvasTex(1024, 1448, (g, w, h) => {
 });
 const cv = new THREE.Group();
 {
-  const paper = face(1.65, 2.33, cvTex, -1, 0.9);
+  const paper = selfLit(face(1.65, 2.33, cvTex, -1, 0.9), 0.22);
   cv.add(paper);
   const clip = new THREE.Group();
   const jaw = mesh(new RoundedBoxGeometry(0.52, 0.06, 0.16, 2, 0.02), MAT.black);
@@ -751,6 +807,7 @@ const card = new THREE.Group();
   const f = face(1.05, 0.6, cardTex, -1, 0.7);
   f.material.envMapIntensity = 0.12;
   f.material.color.set('#b9c0cc');
+  selfLit(f, 0.75);
   f.position.y = -0.0065;
   card.add(f);
 }
@@ -784,8 +841,8 @@ const polaroidTex = canvasTex(512, 604, (g, w, h) => {
 });
 const polaroid = new THREE.Group();
 {
-  polaroid.add(face(0.9, 1.06, polaroidTex, -1, 0.8));
-  const photo = face(0.78, 0.78, photoTex, -1, 0.5);
+  polaroid.add(selfLit(face(0.9, 1.06, polaroidTex, -1, 0.8), 0.2));
+  const photo = selfLit(face(0.78, 0.78, photoTex, -1, 0.5), 0.35);
   photo.position.set(0, -0.002, 0.08);
   polaroid.add(photo);
 }
@@ -797,7 +854,7 @@ register('polaroid', polaroid, {
   normal: new V3(0, -1, 0), dist: 2,
   pose: () => ({ p: new V3(1.0, CEIL - 0.6, -0.5), r: new THREE.Euler(0, 0, 0) }),
   hover: (o, on) => gsap.to(o.rotation, { y: on ? 0.02 : 0.09, duration: 0.5, ease: 'power3.out' }),
-  click: () => openProject(6),
+  click: () => openProject(projIndex('catedral')),
 });
 
 
@@ -1083,6 +1140,19 @@ const gripWrist = (() => { const out = new V3(); return () => handleG.localToWor
 const CHARACTER_URLS = ['assets/modelos/persona.glb'];
 // persona.glb is exported from Blender with its Mixamo clips inside (same skeleton, same rest pose)
 let char = null;
+// the face is never shown, from any camera: everything above the collar fades to black
+const headShade = { neck: { value: new V3(0, 1e3, 0) }, head: { value: new V3(0, 1e3, 0) } };
+function keepHeadDark(m) {
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uNeck = headShade.neck; s.uniforms.uHead = headShade.head;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;\nuniform vec3 uNeck;\nuniform vec3 uHead;')
+      .replace('#include <opaque_fragment>', `float hd = smoothstep(uNeck.y - 0.1, mix(uNeck.y, uHead.y, 0.75), vWp.y) * (1.0 - smoothstep(1.7, 2.3, distance(vWp.xz, uHead.xz)));
+        outgoingLight *= 1.0 - hd;
+        #include <opaque_fragment>`);
+  };
+}
 const ikW = { L: 0, R: 0 };      // how much the IK overrides the animated arms
 let CARRY = 'R';                 // screen side of the hand that carries the case while walking
 async function loadCharacter() {
@@ -1105,6 +1175,7 @@ function setupCharacter(gltf) {
         m.envMapIntensity = 0.35;
         if ('roughness' in m) { m.roughness = 0.82; m.roughnessMap = null; m.metalness = 0; }
         if ('specularIntensity' in m) { m.specularIntensity = 0.25; m.specularIntensityMap = null; m.specularColorMap = null; }
+        keepHeadDark(m);
         m.needsUpdate = true;
       }
     }
@@ -1143,6 +1214,7 @@ function setupCharacter(gltf) {
     if (b.fingers.length >= 2) b.palmSign = palmNormal(b).y < 0 ? 1 : -1;   // bind pose: palms down
   }
   const spine = [bone('Spine1'), bone('Spine2')].filter(Boolean);
+  const neck = bone('Neck'), head = bone('Head');
 
   // Mixamo prefixes bones per character (mixamorig7:Hips…): normalise model and clips to one name
   const norm = (n) => n.replace(/^mixamorig\d*:?/i, 'mixamorig');
@@ -1176,7 +1248,7 @@ function setupCharacter(gltf) {
     CARRY = yL < yR ? 'L' : 'R';
     actions.walk.setEffectiveWeight(0);
   }
-  return { root, model, mixer, actions, bones, spine, carriedByAnim: !!walkClip && /briefcase/i.test(walkClip.name) };
+  return { root, model, mixer, actions, bones, spine, neck, head, carriedByAnim: !!walkClip && /briefcase/i.test(walkClip.name) };
 }
 
 // two-bone IK applied on top of the animation, blended by weight
@@ -1334,11 +1406,11 @@ function flyTo({ p, t }, dur = 2, ease = 'power3.inOut') {
 const tip = $('#tip');
 const labelsEl = $('#labels');
 const LABELS = [
-  { text: 'Proyectos', sub: `${PROJECTS.length}`, parent: caseG, at: new V3(-1.02, 0.42, -0.55), go: 'proyectos' },
-  { text: 'Reel', parent: caseG, at: new V3(1.22, 0.2, -0.86), go: 'reel' },
-  { text: 'Contacto', parent: caseG, at: new V3(1.22, 0.2, 0.55), go: 'contacto' },
-  { text: 'Sobre mí', parent: lid, at: new V3(1.15, CEIL - 0.1, 0.95), go: 'sobre' },
-  { text: 'Experiencia', parent: lid, at: new V3(-1.0, CEIL - 0.1, 0.6), go: 'experiencia' },
+  { text: 'Proyectos', sub: `${PROJECTS.length}`, parent: caseG, at: new V3(-1.02, 0.42, -1.42), go: 'proyectos' },
+  { text: 'Reel', parent: caseG, at: new V3(1.22, 0.2, -1.4), go: 'reel' },
+  { text: 'Contacto', parent: caseG, at: new V3(1.22, 0.2, 0.06), go: 'contacto' },
+  { text: 'Sobre mí', parent: lid, at: new V3(1.15, CEIL - 0.1, 0.56), go: 'sobre' },
+  { text: 'Experiencia', parent: lid, at: new V3(-1.0, CEIL - 0.1, -0.12), go: 'experiencia' },
 ];
 LABELS.forEach((l) => {
   const b = document.createElement('button');
@@ -1395,7 +1467,7 @@ const SECTIONS = {
   sobre: () => `<article class="doc">
     <div class="doc__head"><span class="doc__tab">Tarjeta de presentación</span><span class="stamp stamp--live">Disponible</span></div>
     <h2 id="sheetTitle">Sobre mí</h2>
-    <p class="doc__lead">Si tienes una idea que necesita datos, un modelo de IA o un prototipo que funcione, ese es el tipo de problema que me gusta resolver de principio a fin.</p>
+    <p class="doc__lead">Si tienes una idea que necesita datos, un modelo de IA o un prototipo que funcione, ese es el tipo de problema que me gusta resolver.</p>
     <p>No me quedo en una sola herramienta. He entrenado modelos de visión por computador, hecho aplicaciones web y de escritorio, programado hardware con ESP32 y construido mundos en 3D. Lo que une todo es llevar un problema real hasta algo que se pueda usar.</p>
     <p>Estudio Administración de Empresas en la Universidad Nacional y soy técnico en Diseño Multimedia del SENA, así que me muevo entre el código, el negocio y lo visual. Por eso este portafolio es un maletín.</p>
     <div class="pillars">
@@ -1433,6 +1505,12 @@ const SECTIONS = {
   </article>`,
 };
 
+$('#ctaCount').textContent = PROJECTS.length;
+if (matchMedia('(hover: none)').matches) {
+  $('#hint').textContent = 'Toca un objeto · mantén presionada la tapa para cerrar';
+  $('#ctaHint').textContent = 'o toca el maletín';
+}
+
 let sheetOpen = false;
 // full resolution for the 3D scene, or a lighter one while the dossier is on top
 const fullDpr = Math.min(devicePixelRatio, 2);
@@ -1447,6 +1525,7 @@ function fillSheet(html) {
 function showSheet() {
   if (sheetOpen) return;
   sheetOpen = true;
+  document.body.classList.add('has-sheet');
   sheet.classList.add('is-open');
   sheet.setAttribute('aria-hidden', 'false');
   gsap.fromTo(sheet, portrait() ? { yPercent: 105, xPercent: 0 } : { xPercent: 110, yPercent: 0 }, { xPercent: 0, yPercent: 0, duration: T(0.9), ease: 'expo.out' });
@@ -1457,6 +1536,7 @@ function showSheet() {
 function hideSheet() {
   if (!sheetOpen) return Promise.resolve();
   sheetOpen = false;
+  document.body.classList.remove('has-sheet');
   sheet.setAttribute('aria-hidden', 'true');
   quality(true);
   content.querySelectorAll('video').forEach((v) => v.pause());
@@ -1935,6 +2015,8 @@ function frame() {
     char.root.updateMatrixWorld(true);
     // lean the upper body over the case when the hands need to reach
     for (const sp of char.spine) rotateWorld(sp, XAXIS, leanAmt.v / char.spine.length);
+    char.neck?.getWorldPosition(headShade.neck.value);
+    char.head?.getWorldPosition(headShade.head.value);
   }
   scene.updateMatrixWorld();
   for (const k of ['L', 'R']) {
