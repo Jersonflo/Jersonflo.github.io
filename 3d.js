@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { music, sfx } from './audio.js?v=6';
+import { music, sfx } from './audio.js?v=7';
 
 const gsap = window.gsap;
 const $ = (s) => document.querySelector(s);
@@ -46,6 +46,16 @@ const PROJECTS = [
     note: 'Proyecto del Centro de Prototipado, UNAL Manizales. Programé la primera versión: el mapa, las páginas de cada aula y la cuenta compartida con el sitio del Centro.',
   },
   {
+    id: 'chispalab', title: 'Chispa Lab', kicker: 'Simulador para aprender electrónica con Arduino',
+    color: '#facc15', strip: 'DEMO EN VIVO', stamps: [['Demo en vivo', 'live']],
+    media: { type: 'video', src: 'assets/video/chispalab.mp4', poster: 'assets/video/chispalab-poster.jpg' },
+    desc: 'Simulador web del kit de Arduino UNO: se arma el circuito, se corre el código y se ve pasar la corriente. Si algo se dañaría en la mesa real, como un LED sin resistencia o un corto, marca la pieza y explica cómo arreglarlo. Está pensado para gente sin experiencia y para emprendedores que quieran automatizar algo de su negocio.',
+    stat: ['9 lecciones', 'guiadas y 3 proyectos para negocios'],
+    chips: ['JavaScript', 'SVG', 'Arduino', 'Simulación de circuitos'],
+    links: [['Abrir demo ↗', 'https://jersonflo.github.io/Chispa-Lab/app/'], ['Código ↗', 'https://github.com/Jersonflo/Chispa-Lab']],
+    note: 'Proyecto del semillero de electrónica. Sigo agregándole piezas del kit.',
+  },
+  {
     id: 'safecheck', title: 'SafeCHECK', kicker: 'Detección de casco de seguridad en tiempo real',
     color: '#f59e0b', strip: 'VISIÓN ARTIFICIAL', stamps: [['Visión por computador', 'info']],
     media: { type: 'video', src: 'assets/video/safecheck.mp4', poster: 'assets/video/safecheck-poster.jpg' },
@@ -74,11 +84,21 @@ const PROJECTS = [
   },
   {
     id: 'practiun', title: 'PractiUN', kicker: 'Gestión de prácticas académicas · Universidad Nacional',
-    color: '#eab308', strip: 'EN DESARROLLO', stamps: [['En desarrollo', 'dev'], ['Código privado', 'lock']],
+    color: '#eab308', strip: 'CASI LISTO', stamps: [['Casi listo', 'dev'], ['Código privado', 'lock']],
     media: { type: 'img', src: 'assets/img/practiun.jpg', alt: 'Vista del estudiante en PractiUN con su práctica, informes y progreso' },
     desc: 'Plataforma para las prácticas comunitarias y empresariales de la Universidad Nacional: plan de trabajo, informes de avance e informe final, revisión del profesor asesor, firma del jefe inmediato y seguimiento de la Coordinación de prácticas.',
     chips: ['Next.js', 'Prisma', 'PostgreSQL'],
     links: [['Ver demo ↗', 'https://practiun.vercel.app']],
+    note: 'El desarrollo está casi terminado. Las pruebas empiezan el 19 de enero de 2027.',
+  },
+  {
+    id: 'atlas', title: 'Atlas', kicker: 'Mapa personal de proyectos, tareas y finanzas',
+    color: '#a5b4fc', strip: 'APP WEB', stamps: [['App web', 'info']],
+    media: { type: 'img', src: 'assets/img/atlas.jpg', alt: 'Red de proyectos de Atlas con datos de ejemplo' },
+    desc: 'La aplicación con la que organizo mis proyectos. Cada uno es una esfera conectada a las plataformas y cuentas que usa, con lo negociado, lo pagado y lo que falta por cobrar. También tiene tablero de tareas, calendario sincronizado con Google Calendar y presupuesto por categorías.',
+    chips: ['React', 'TypeScript', 'React Flow', 'Fastify', 'Supabase'],
+    links: [['Código ↗', 'https://github.com/Jersonflo/FPCa']],
+    note: 'Es de uso personal, por eso no tiene acceso público. La imagen muestra datos de ejemplo.',
   },
   {
     id: 'optibot', title: 'OptiBot', kicker: 'Agente de IA para inventario y préstamos',
@@ -482,7 +502,7 @@ hitList.push(caseG);
 
 // --- project folders, stacked like stairs so each label strip shows
 const FW = 2.05, FD = 1.4, FTH = 0.03;
-const STEP = Math.min(0.19, 1.155 / (PROJECTS.length - 1));   // the last folder always clears the front wall
+const STEP = Math.min(0.19, 1.35 / (PROJECTS.length - 1));   // the last folder always clears the front wall
 const folders = [];
 // breaks a text into lines that fit a width
 function wrapText(g, text, max) {
@@ -519,7 +539,7 @@ function drawFolder(g, w, h, p, i, n, photo) {
   shade.addColorStop(0, 'rgba(70,42,10,.4)'); shade.addColorStop(1, 'rgba(70,42,10,0)');
   g.fillStyle = shade; g.fillRect(0, h - sh, w, 22);
   g.fillStyle = p.color;
-  g.beginPath(); g.roundRect(26, h - sh + 18, 78, sh - 36, 8); g.fill();
+  g.beginPath(); g.roundRect(26, h - sh + 14, 78, sh - 28, 8); g.fill();
   g.fillStyle = '#10161d'; g.font = '700 34px "JetBrains Mono"'; g.textBaseline = 'middle';
   g.textAlign = 'center'; g.fillText(String(i + 1).padStart(2, '0'), 65, h - sh / 2 + 1);
   g.textAlign = 'left'; g.fillStyle = '#1d150b'; g.font = '700 48px "Inter Tight"';
@@ -1155,11 +1175,15 @@ function keepHeadDark(m) {
 }
 const ikW = { L: 0, R: 0 };      // how much the IK overrides the animated arms
 let CARRY = 'R';                 // screen side of the hand that carries the case while walking
+let charTooLate = false;         // once the stand-in is on stage, a late character must not walk in
 async function loadCharacter() {
   const loader = new GLTFLoader();
   for (const url of CHARACTER_URLS) {
     try {
-      const gltf = await loader.loadAsync(url);
+      const gltf = await loader.loadAsync(url, (e) => {
+        if (e.total) gsap.to('#loadBar', { scaleX: 0.5 + 0.45 * Math.min(1, e.loaded / e.total), duration: 0.3, overwrite: true });
+      });
+      if (charTooLate) return null;
       return setupCharacter(gltf);
     } catch (e) { /* try the next one */ }
   }
@@ -1719,7 +1743,7 @@ function openCase() {
   if (state !== 'closed') return Promise.resolve();
   state = 'opening';
   hoverOff();
-  gsap.to(cta, { opacity: 0, y: 20, duration: T(0.4), onComplete: () => cta.classList.remove('is-on') });
+  gsap.to(cta, { opacity: 0, y: 20, duration: T(0.4), overwrite: true, onComplete: () => cta.classList.remove('is-on') });
   // the hands slide to the latches, flick them, take the lid by its sides and lift it
   const tl = gsap.timeline();
   tl.to(chest.rotation, { x: 0.16, duration: T(0.6), ease: 'power2.inOut' }, 0)
@@ -1848,8 +1872,7 @@ function skipIntro() {
 $('#skip').addEventListener('click', skipIntro);
 
 async function boot() {
-  gsap.to('#loadBar', { scaleX: 0.85, duration: 2, ease: 'power2.out' });
-  char = await Promise.race([loadCharacter(), new Promise((r) => setTimeout(() => r(null), 12000))]);
+  char = await Promise.race([loadCharacter(), new Promise((r) => setTimeout(() => { charTooLate = !char; r(null); }, 45000))]);
   if (char) {
     if (!char.carriedByAnim) ikW[CARRY] = 1;   // no briefcase clip: the IK holds the case
     char.mixer.update(0);
